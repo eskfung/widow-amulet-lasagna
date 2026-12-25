@@ -1,18 +1,60 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { useEffect } from 'react';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { Colors } from '@/constants/theme';
+import { useColorScheme } from '@/hooks/use-color-scheme';
+import { SessionProvider, useSession } from '@/hooks/use-session';
+import { queryClient } from '@/lib/query-client';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
+// Keeps the list behind a recipe opened from a link, so there is somewhere to go back to.
+export const unstable_settings = { anchor: 'index' };
+
+const LightNavigationTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: Colors.light.background },
+};
+const DarkNavigationTheme = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: Colors.dark.background },
+};
+
+export default function RootLayout() {
   const colorScheme = useColorScheme();
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <ThemeProvider value={colorScheme === 'dark' ? DarkNavigationTheme : LightNavigationTheme}>
+          <RootStack />
+        </ThemeProvider>
+      </SessionProvider>
+    </QueryClientProvider>
+  );
+}
+
+function RootStack() {
+  const { isLoading, session } = useSession();
+  const isSignedIn = Boolean(session);
+
+  useEffect(() => {
+    if (!isLoading) SplashScreen.hide();
+  }, [isLoading]);
+
+  if (isLoading) return null;
+
+  return (
+    <Stack>
+      <Stack.Protected guard={isSignedIn} redirectTo="sign-in">
+        <Stack.Screen name="index" options={{ title: 'Recipes' }} />
+        <Stack.Screen name="recipes/[id]" options={{ title: '' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!isSignedIn}>
+        <Stack.Screen name="sign-in" options={{ title: 'Sign in' }} />
+      </Stack.Protected>
+    </Stack>
   );
 }

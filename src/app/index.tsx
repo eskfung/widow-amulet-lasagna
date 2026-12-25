@@ -1,98 +1,107 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Link, Stack } from 'expo-router';
+import { useMemo, useState } from 'react';
+import { FlatList, Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
+import { Button } from '@/components/button';
+import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useRecipes } from '@/hooks/use-recipes';
+import { supabase } from '@/lib/supabase';
+import type { Recipe } from '@/types/recipe';
+import { getSourceName } from '@/utils/recipe-links';
+import { searchRecipes } from '@/utils/search-recipes';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+export default function RecipesScreen() {
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState('');
+  const { data: recipes, error, isPending, isRefetching, refetch } = useRecipes();
+  const results = useMemo(() => searchRecipes(recipes ?? [], query), [recipes, query]);
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
-
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
+    <ThemedView style={styles.screen}>
+      <Stack.Screen
+        options={{
+          headerRight: () => <Button label="Sign out" onPress={() => supabase.auth.signOut()} />,
+        }}
+      />
+      <TextField
+        accessibilityLabel="Search recipes"
+        autoCorrect={false}
+        onChangeText={setQuery}
+        placeholder="Search titles, ingredients, classes"
+        style={styles.search}
+        value={query}
+      />
+      {error && (
+        <ThemedView style={styles.message}>
+          <ThemedText role="alert">Couldn’t load recipes: {error.message}</ThemedText>
+          <Button label="Try again" onPress={() => refetch()} />
         </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
+      )}
+      <FlatList
+        data={results}
+        keyExtractor={(recipe) => recipe.id}
+        renderItem={({ item }) => <RecipeRow recipe={item} />}
+        contentContainerStyle={{ paddingBottom: insets.bottom + Spacing.three }}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        onRefresh={refetch}
+        refreshing={isRefetching}
+        ListEmptyComponent={
+          error ? undefined : (
+            <ThemedText themeColor="textSecondary" style={styles.message}>
+              {getEmptyMessage({ isPending, hasRecipes: Boolean(recipes?.length) })}
+            </ThemedText>
+          )
+        }
+      />
     </ThemedView>
   );
 }
 
+function getEmptyMessage({ isPending, hasRecipes }: { isPending: boolean; hasRecipes: boolean }) {
+  if (isPending) return 'Loading recipes…';
+  if (hasRecipes) return 'No recipes match your search.';
+  return 'No recipes yet. They appear here after the first Google Docs sync.';
+}
+
+function RecipeRow({ recipe }: { recipe: Recipe }) {
+  const origin = recipe.folder_name ?? (recipe.source_url && getSourceName(recipe.source_url));
+
+  return (
+    <Link href={{ pathname: '/recipes/[id]', params: { id: recipe.id } }} asChild>
+      <Pressable style={styles.row}>
+        <ThemedText>{recipe.title}</ThemedText>
+        {origin && (
+          <ThemedText type="small" themeColor="textSecondary">
+            {origin}
+          </ThemedText>
+        )}
+      </Pressable>
+    </Link>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
+  message: {
     gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    padding: Spacing.three,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
+  row: {
+    minHeight: 44,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+    paddingVertical: Spacing.two,
+  },
+  screen: {
+    alignSelf: 'center',
+    flex: 1,
+    maxWidth: MaxContentWidth,
+    width: '100%',
+  },
+  search: {
+    margin: Spacing.three,
   },
 });

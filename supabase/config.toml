@@ -1,0 +1,5 @@
+project_id = "widow-amulet-lasagna"
+
+# Called by Apps Script, which has no user session. The function checks DOCS_SYNC_SECRET itself.
+[functions.docs-sync]
+verify_jwt = false
